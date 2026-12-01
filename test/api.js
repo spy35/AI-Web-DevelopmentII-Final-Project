@@ -183,7 +183,7 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
     });
 
     // =========================================================================
-    // [라우터 3] /challenge (그룹 챌린지 및 랭킹 - API 6개 테스트)
+    // [라우터 3] /challenge (그룹 챌린지 및 랭킹 - API 7개 테스트)
     // =========================================================================
     describe('3. API Test: [Challenge 라우터]', () => {
         it('3-1. POST /challenge/create - 그룹 챌린지 개설', done => {
@@ -217,7 +217,17 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
             assert.strictEqual(res2.statusCode, 201);
         });
 
-        it('3-4. PATCH /challenge/:id/score - 참가자 달성 점수 업데이트', done => {
+        it('3-4. POST /challenge/:id/join - 이미 참가 중인 유저(user1) 중복 참가 요청 시 400 거절 확인', done => {
+            request(app)
+                .post(`/challenge/${challengeId}/join`)
+                .send({ userId: 'user1' })
+                .expect(res => {
+                    assert.strictEqual(res.body.message, '이미 참가 중인 챌린지입니다.');
+                })
+                .expect(400, done);
+        });
+
+        it('3-5. PATCH /challenge/:id/score - 참가자 달성 점수 업데이트', done => {
             request(app)
                 .patch(`/challenge/${challengeId}/score`)
                 .send({ userId: 'user1', addScore: 50 })
@@ -227,7 +237,7 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
                 .expect(200, done);
         });
 
-        it('3-5. GET /challenge/:id/ranking - 달성 점수순 랭킹 조회 (User JOIN)', done => {
+        it('3-6. GET /challenge/:id/ranking - 달성 점수순 랭킹 조회 (User JOIN)', done => {
             request(app)
                 .get(`/challenge/${challengeId}/ranking`)
                 .expect(res => {
@@ -237,10 +247,33 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
                 .expect(200, done);
         });
 
-        it('3-6. DELETE /challenge/:id/leave/:userId - 챌린지 중도 탈퇴', done => {
+        it('3-7. DELETE /challenge/:id/leave/:userId - 챌린지 중도 탈퇴', done => {
             request(app)
                 .delete(`/challenge/${challengeId}/leave/user2`)
                 .expect(200, done);
+        });
+
+        it('3-8. DELETE /challenge/:id - 임시 챌린지 방 생성 후 권한 검증(403) 및 방 삭제(200) 테스트', async () => {
+            const temp = await request(app)
+                .post('/challenge/create')
+                .send({
+                    creatorId: 'user1',
+                    title: '삭제 테스트용 챌린지 방',
+                    description: '임시 챌린지 방'
+                });
+            assert.strictEqual(temp.statusCode, 201);
+
+            // 개설자가 아닌 유저(user2)가 방 삭제 시도 시 403 거절 확인
+            const forbiddenRes = await request(app)
+                .delete(`/challenge/${temp.body.id}`)
+                .send({ userId: 'user2' });
+            assert.strictEqual(forbiddenRes.statusCode, 403);
+
+            // 개설자(user1)가 방 삭제 요청 시 200 삭제 완료 확인
+            const delRes = await request(app)
+                .delete(`/challenge/${temp.body.id}`)
+                .send({ userId: 'user1' });
+            assert.strictEqual(delRes.statusCode, 200);
         });
     });
 
@@ -248,6 +281,8 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
     // [라우터 4] /comment (챌린지 응원 댓글 - API 6개 테스트)
     // =========================================================================
     describe('4. API Test: [Comment 라우터]', () => {
+        let secondCommentId;
+
         it('4-1. POST /comment/create - 응원 댓글 작성', done => {
             request(app)
                 .post('/comment/create')
@@ -263,17 +298,42 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
                 .expect(201, done);
         });
 
-        it('4-2. GET /comment/challenge/:challengeId - 특정 챌린지 댓글 조회 (User JOIN)', done => {
+        it('4-2. POST /comment/create - 공백만 입력된 빈 댓글 등록 시 400 거절 확인', done => {
             request(app)
-                .get(`/comment/challenge/${challengeId}`)
-                .expect(res => {
-                    assert.strictEqual(res.body.length, 1);
-                    assert.strictEqual(res.body[0].User.name, '홍길동');
+                .post('/comment/create')
+                .send({
+                    challengeId: challengeId,
+                    userId: 'user1',
+                    comment: '   '
                 })
-                .expect(200, done);
+                .expect(res => {
+                    assert.strictEqual(res.body.message, '댓글 내용을 입력해주세요.');
+                })
+                .expect(400, done);
         });
 
-        it('4-3. GET /comment/user/:userId - 특정 유저가 작성한 댓글 목록 조회 (Challenge JOIN)', done => {
+        it('4-3. GET /comment/challenge/:challengeId - 특정 챌린지 댓글 조회 (User JOIN 및 동점 시 최신순 정렬 확인)', async () => {
+            const res2 = await request(app)
+                .post('/comment/create')
+                .send({
+                    challengeId: challengeId,
+                    userId: 'user2',
+                    comment: '저도 오늘 인증 완료했습니다!'
+                });
+            assert.strictEqual(res2.statusCode, 201);
+            secondCommentId = res2.body.id;
+
+            const listRes = await request(app).get(`/comment/challenge/${challengeId}`);
+            assert.strictEqual(listRes.statusCode, 200);
+            assert.strictEqual(listRes.body.length, 2);
+            // 좋아요 수가 둘 다 0점으로 같을 때는 최신 댓글(id DESC)이 먼저 조회됨
+            assert.strictEqual(listRes.body[0].id, secondCommentId);
+            assert.strictEqual(listRes.body[0].User.name, '김철수');
+            assert.strictEqual(listRes.body[1].id, commentId);
+            assert.strictEqual(listRes.body[1].User.name, '홍길동');
+        });
+
+        it('4-4. GET /comment/user/:userId - 특정 유저가 작성한 댓글 목록 조회 (Challenge JOIN)', done => {
             request(app)
                 .get('/comment/user/user1')
                 .expect(res => {
@@ -283,7 +343,7 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
                 .expect(200, done);
         });
 
-        it('4-4. PUT /comment/:id - 댓글 내용 수정', done => {
+        it('4-5. PUT /comment/:id - 댓글 내용 수정', done => {
             request(app)
                 .put(`/comment/${commentId}`)
                 .send({ comment: '수정된 응원 댓글입니다!' })
@@ -293,19 +353,25 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
                 .expect(200, done);
         });
 
-        it('4-5. PATCH /comment/:id/like - 댓글 좋아요 1 증가', done => {
-            request(app)
-                .patch(`/comment/${commentId}/like`)
-                .expect(res => {
-                    assert.strictEqual(res.body.likes, 1);
-                })
-                .expect(200, done);
+        it('4-6. PATCH /comment/:id/like - 댓글 좋아요 1 증가 및 인기 댓글순(likes DESC) 정렬 확인', async () => {
+            const likeRes = await request(app).patch(`/comment/${commentId}/like`);
+            assert.strictEqual(likeRes.statusCode, 200);
+            assert.strictEqual(likeRes.body.likes, 1);
+
+            // 좋아요가 1이 된 첫 번째 댓글(commentId)이 인기 댓글순(likes DESC)으로 1순위에 배치되는지 확인
+            const listRes = await request(app).get(`/comment/challenge/${challengeId}`);
+            assert.strictEqual(listRes.statusCode, 200);
+            assert.strictEqual(listRes.body[0].id, commentId);
+            assert.strictEqual(listRes.body[0].likes, 1);
+            assert.strictEqual(listRes.body[1].id, secondCommentId);
+            assert.strictEqual(listRes.body[1].likes, 0);
         });
 
-        it('4-6. DELETE /comment/:id - 댓글 삭제', done => {
-            request(app)
-                .delete(`/comment/${commentId}`)
-                .expect(200, done);
+        it('4-7. DELETE /comment/:id - 댓글 삭제', async () => {
+            const delRes1 = await request(app).delete(`/comment/${commentId}`);
+            const delRes2 = await request(app).delete(`/comment/${secondCommentId}`);
+            assert.strictEqual(delRes1.statusCode, 200);
+            assert.strictEqual(delRes2.statusCode, 200);
         });
     });
 
@@ -355,7 +421,17 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
                 .expect(201, done);
         });
 
-        it('5-5. GET /badge/user/:userId - 유저가 획득한 배지 목록 조회 (Badge JOIN)', done => {
+        it('5-5. POST /badge/:id/claim - 이미 획득한 배지(user1) 중복 수령 요청 시 400 거절 확인', done => {
+            request(app)
+                .post(`/badge/${badgeId}/claim`)
+                .send({ userId: 'user1' })
+                .expect(res => {
+                    assert.strictEqual(res.body.message, '이미 획득한 배지입니다.');
+                })
+                .expect(400, done);
+        });
+
+        it('5-6. GET /badge/user/:userId - 유저가 획득한 배지 목록 조회 (Badge JOIN)', done => {
             request(app)
                 .get('/badge/user/user1')
                 .expect(res => {
@@ -365,7 +441,7 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
                 .expect(200, done);
         });
 
-        it('5-6. PATCH /badge/equip/:userBadgeId - 대표 배지 장착 설정', done => {
+        it('5-7. PATCH /badge/equip/:userBadgeId - 대표 배지 장착 설정', done => {
             request(app)
                 .patch(`/badge/equip/${userBadgeId}`)
                 .send({ isEquipped: true })
@@ -375,7 +451,43 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
                 .expect(200, done);
         });
 
-        it('5-7. DELETE /badge/:id - 임시 배지 생성 후 삭제 테스트', async () => {
+        it('5-8. PATCH /badge/equip/:userBadgeId - 새 대표 배지 장착 시 기존 장착 배지 자동 해제(단일 장착) 확인', async () => {
+            // 두 번째 배지 등록 (필요 실천 횟수: 1회)
+            const secondBadgeRes = await request(app)
+                .post('/badge/create')
+                .send({
+                    name: '첫걸음 달성',
+                    description: '루틴 1회 이상 성공 시 획득',
+                    requiredCount: 1
+                });
+            assert.strictEqual(secondBadgeRes.statusCode, 201);
+
+            // user1이 두 번째 배지 획득
+            const secondClaimRes = await request(app)
+                .post(`/badge/${secondBadgeRes.body.id}/claim`)
+                .send({ userId: 'user1' });
+            assert.strictEqual(secondClaimRes.statusCode, 201);
+            const secondUserBadgeId = secondClaimRes.body.id;
+
+            // 두 번째 배지를 대표 배지로 장착 요청
+            const equipRes = await request(app)
+                .patch(`/badge/equip/${secondUserBadgeId}`)
+                .send({ isEquipped: true });
+            assert.strictEqual(equipRes.statusCode, 200);
+            assert.strictEqual(equipRes.body.isEquipped, true);
+
+            // user1의 보유 배지 목록 조회 시 기존 배지(userBadgeId)는 false, 새 배지(secondUserBadgeId)만 true인지 검증
+            const listRes = await request(app).get('/badge/user/user1');
+            assert.strictEqual(listRes.statusCode, 200);
+            const equippedList = listRes.body.filter(ub => ub.isEquipped);
+            assert.strictEqual(equippedList.length, 1);
+            assert.strictEqual(equippedList[0].id, secondUserBadgeId);
+
+            const prevBadge = listRes.body.find(ub => ub.id === userBadgeId);
+            assert.strictEqual(prevBadge.isEquipped, false);
+        });
+
+        it('5-9. DELETE /badge/:id - 임시 배지 생성 후 삭제 테스트', async () => {
             const temp = await request(app)
                 .post('/badge/create')
                 .send({

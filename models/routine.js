@@ -32,7 +32,9 @@ module.exports = class Routine extends Sequelize.Model {
     }
 
     static associate(db) {
+        // routines 테이블에 'userId'라는 외래키 컬럼이 자동 생성됨
         db.Routine.belongsTo(db.User, { foreignKey: 'userId', targetKey: 'id', onDelete: 'CASCADE' });
+        // routines 테이블에 'routineId'라는 외래키 컬럼이 자동 생성됨
         db.Routine.hasMany(db.RoutineLog, { foreignKey: 'routineId', sourceKey: 'id', onDelete: 'CASCADE' });
     }
 };

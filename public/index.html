@@ -646,7 +646,7 @@
                 <div class="brand-logo">HT</div>
                 <div>
                     <h1>Habit & Challenge Tracker</h1>
-                    <p>Node.js · Express · Sequelize (MySQL) 6개 라우터 / 31개 REST API 통합 대시보드</p>
+                    <p>Node.js · Express · Sequelize (MySQL) 6개 라우터 / 35개 REST API 통합 대시보드</p>
                 </div>
             </div>
 
@@ -909,7 +909,7 @@
             </div>
         </section>
 
-        <!-- ==================== 탭 3: 그룹 챌린지 & 랭킹 (/challenge - 6개 API) ==================== -->
+        <!-- ==================== 탭 3: 그룹 챌린지 & 랭킹 (/challenge - 7개 API) ==================== -->
         <section id="panel-challenge" class="tab-panel">
             <div class="two-col-grid">
                 <div class="card">
@@ -938,8 +938,8 @@
                     <div class="card">
                         <div class="card-header">
                             <div>
-                                <h3 class="card-title">🏆 전체 챌린지 목록 & 참가/점수/랭킹 관리</h3>
-                                <span class="api-tag">GET /challenge · POST /:id/join · PATCH /:id/score · GET /:id/ranking</span>
+                                <h3 class="card-title">🏆 전체 챌린지 목록 & 참가/점수/랭킹/방 삭제 관리</h3>
+                                <span class="api-tag">GET /challenge · POST /:id/join · PATCH /:id/score · GET /:id/ranking · DELETE /:id</span>
                             </div>
                         </div>
                         <ul id="challenge-manage-list" class="item-list"></ul>
@@ -1110,6 +1110,7 @@
             activeUserId: '',
             routines: [],
             challenges: [],
+            selectedRankingChallengeId: null,
             badges: [],
             userBadges: [],
             today: new Date().toISOString().slice(0, 10)
@@ -1704,12 +1705,14 @@
                     const participants = c.Participants || [];
                     const isJoined = participants.some(p => p.userId === state.activeUserId);
                     const myRecord = participants.find(p => p.userId === state.activeUserId);
+                    const isCreator = state.activeUserId && c.creatorId === state.activeUserId;
                     return `
                         <li class="item-row">
                             <div class="item-main">
                                 <div class="item-title-row">
                                     <span class="item-title">${c.title}</span>
                                     <span class="pill pill-blue">참가자 ${participants.length}명</span>
+                                    ${isCreator ? `<span class="pill pill-amber">개설자(방장)</span>` : ''}
                                     ${isJoined ? `<span class="pill pill-green">참가 중 (내 점수: ${myRecord.score}점)</span>` : ''}
                                 </div>
                                 <div class="item-meta">
@@ -1724,10 +1727,11 @@
                                     : `
                                         <button class="btn btn-success btn-sm" onclick="addChallengeScore(${c.id}, 10)">+10점 달성</button>
                                         <button class="btn btn-success btn-sm" onclick="addChallengeScore(${c.id}, 50)">+50점 달성</button>
-                                        <button class="btn btn-danger btn-sm" onclick="leaveChallenge(${c.id})">탈퇴</button>
+                                        <button class="btn btn-warning btn-sm" onclick="leaveChallenge(${c.id})">탈퇴</button>
                                       `
                                 }
                                 <button class="btn btn-secondary btn-sm" onclick="viewChallengeRanking(${c.id}, '${escapeQuotes(c.title)}')">🥇 랭킹 조회</button>
+                                <button class="btn btn-danger btn-sm" onclick="deleteChallenge(${c.id}, '${escapeQuotes(c.title)}')">방 삭제</button>
                             </div>
                         </li>
                     `;
@@ -1814,9 +1818,28 @@
             }
         }
 
+        async function deleteChallenge(challengeId, title) {
+            try {
+                const options = { method: 'DELETE' };
+                if (state.activeUserId) {
+                    options.body = JSON.stringify({ userId: state.activeUserId });
+                }
+                await apiFetch(`/challenge/${challengeId}`, options);
+                if (String(state.selectedRankingChallengeId) === String(challengeId)) {
+                    state.selectedRankingChallengeId = null;
+                    document.getElementById('ranking-card').style.display = 'none';
+                }
+                await loadChallenges();
+                showToast(title ? `챌린지 '${title}' 방이 삭제되었습니다.` : '챌린지 방이 삭제되었습니다.');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
         async function viewChallengeRanking(challengeId, title) {
             try {
                 const ranking = await apiFetch(`/challenge/${challengeId}/ranking`);
+                state.selectedRankingChallengeId = challengeId;
                 const card = document.getElementById('ranking-card');
                 card.style.display = 'block';
                 if (title) {
