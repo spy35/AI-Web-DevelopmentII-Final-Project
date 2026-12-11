@@ -15,7 +15,7 @@ dotenv.config();
 const app = express();
 app.set('port', process.env.PORT || 5000);
 
-// 서버 실행 시 MySQL project DB에 테이블 자동 생성
+// 서버 실행 시 MySQL sample DB에 테이블 자동 생성
 sequelize.sync({ force: false })
     .then(() => {
         console.log('데이터베이스 연결 및 테이블 동기화 성공');
