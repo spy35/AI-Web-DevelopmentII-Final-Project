@@ -15,15 +15,6 @@ dotenv.config();
 const app = express();
 app.set('port', process.env.PORT || 5000);
 
-// 서버 실행 시 MySQL sample DB에 테이블 자동 생성
-sequelize.sync({ force: false })
-    .then(() => {
-        console.log('데이터베이스 연결 및 테이블 동기화 성공');
-    })
-    .catch((err) => {
-        console.error(err);
-    });
-
 app.use(morgan('dev'));
 app.use(express.json());
 // 정적 파일 제공 (public 폴더 안의 HTML을 웹 브라우저에서 접근 가능하게 설정)
@@ -45,6 +36,15 @@ app.use((err, req, res, next) => {
 });
 
 if (require.main === module) {
+    // 서버 실행 시 MySQL sample DB에 테이블 자동 생성
+    sequelize.sync({ force: false })
+        .then(() => {
+            console.log('데이터베이스 연결 및 테이블 동기화 성공');
+        })
+        .catch((err) => {
+            console.error(err);
+        });
+
     app.listen(app.get('port'), () => {
         console.log(app.get('port'), '번 포트에서 대기 중');
     });

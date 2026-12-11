@@ -18,9 +18,45 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
         await request(app).post('/user/create').send({ id: 'user2', name: '김철수', description: '꾸준함의 대명사' });
     });
 
-    // =========================================================================
+    // [라우터 0] /user (유저 관리 - API 3개 테스트)
+    describe('0. API Test: [User 라우터]', () => {
+        it('0-1. POST /user/create - 새로운 유저 생성', done => {
+            request(app)
+                .post('/user/create')
+                .send({
+                    id: 'user3',
+                    name: '이영희',
+                    description: '매일 루틴 실천 중'
+                })
+                .expect(res => {
+                    assert.strictEqual(res.body.id, 'user3');
+                    assert.strictEqual(res.body.name, '이영희');
+                })
+                .expect(201, done);
+        });
+
+        it('0-2. GET /user - 전체 유저 목록 조회', done => {
+            request(app)
+                .get('/user')
+                .expect(res => {
+                    assert.strictEqual(Array.isArray(res.body), true);
+                    assert.ok(res.body.length >= 3);
+                })
+                .expect(200, done);
+        });
+
+        it('0-3. GET /user/:id - 특정 유저 상세 조회', done => {
+            request(app)
+                .get('/user/user1')
+                .expect(res => {
+                    assert.strictEqual(res.body.id, 'user1');
+                    assert.strictEqual(res.body.name, '홍길동');
+                })
+                .expect(200, done);
+        });
+    });
+
     // [라우터 1] /routine (개인 루틴 관리 - API 7개 테스트)
-    // =========================================================================
     describe('1. API Test: [Routine 라우터]', () => {
         it('1-1. POST /routine/create - 새로운 루틴 생성', done => {
             request(app)
@@ -103,9 +139,7 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
         });
     });
 
-    // =========================================================================
     // [라우터 2] /log (일일 실천 기록 및 통계 - API 6개 테스트)
-    // =========================================================================
     describe('2. API Test: [Log 라우터]', () => {
         it('2-1. POST /log/create - 일일 루틴 실천 기록 생성 (2건 등록)', async () => {
             // 배지 획득 테스트를 위해 DONE 기록 2건 생성
@@ -182,9 +216,7 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
         });
     });
 
-    // =========================================================================
     // [라우터 3] /challenge (그룹 챌린지 및 랭킹 - API 7개 테스트)
-    // =========================================================================
     describe('3. API Test: [Challenge 라우터]', () => {
         it('3-1. POST /challenge/create - 그룹 챌린지 개설', done => {
             request(app)
@@ -277,9 +309,7 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
         });
     });
 
-    // =========================================================================
     // [라우터 4] /comment (챌린지 응원 댓글 - API 6개 테스트)
-    // =========================================================================
     describe('4. API Test: [Comment 라우터]', () => {
         let secondCommentId;
 
@@ -375,9 +405,7 @@ describe('API Integration Test: [전체 라우터 및 DB 연동 검증]', () => 
         });
     });
 
-    // =========================================================================
     // [라우터 5] /badge (업적 및 배지 시스템 - API 6개 테스트)
-    // =========================================================================
     describe('5. API Test: [Badge 라우터 - DB 조건 검증]', () => {
         it('5-1. POST /badge/create - 새로운 업적 배지 등록 (필요 실천 횟수: 2회)', done => {
             request(app)
